@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { VyltaLogo } from '@/components/layout/vylta-logo';
+import { VerifyEmailForm } from '@/components/verify-email-form';
 import { trackFunnel } from '@/lib/funnel';
 
 // ══════════════════════════════════════════════════════════════════════
@@ -34,6 +35,8 @@ export function RegisterForm() {
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd]   = useState(false);
   const [loading, setLoading]   = useState(false);
+  // Correo que está por confirmar con código (null = formulario de registro)
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   useEffect(() => { trackFunnel('register_view'); }, []);
 
@@ -73,8 +76,6 @@ export function RegisterForm() {
       password,
       options: {
         data: { full_name: name.trim() },
-        // No mandar email de confirmación: la sesión queda activa
-        // inmediatamente para que el usuario continúe al wizard.
         emailRedirectTo: typeof window !== 'undefined'
           ? `${window.location.origin}/dashboard`
           : undefined,
@@ -91,6 +92,8 @@ export function RegisterForm() {
           ? 'La contraseña no cumple los requisitos. Usa al menos 6 caracteres.'
           : msg.includes('invalid') && msg.includes('email')
           ? 'El correo electrónico no es válido'
+          : signUpError.status === 429
+          ? 'Ya te enviamos un código hace un momento. Espera un minuto e intenta de nuevo.'
           : 'No pudimos crear tu cuenta. Intenta de nuevo.';
       trackFunnel('register_error', { detalle: signUpError.message.slice(0, 200) });
       toast.error(friendly);
@@ -98,21 +101,26 @@ export function RegisterForm() {
     }
 
     // ────────────────────────────────────────────────────────────────
-    // Verificar si Supabase pide confirmación de email.
-    // En configuración default de Supabase, si "Confirm email" está ON,
-    // signUp devuelve user pero session=null. Mostramos mensaje.
-    // En nuestra configuración actual está OFF para login inmediato.
+    // Confirmación de correo: signUp devuelve user con session=null y manda
+    // un código; se pide en esta misma tarjeta. Si el correo ya está
+    // registrado Supabase no da error: devuelve el usuario sin identidades.
     // ────────────────────────────────────────────────────────────────
     if (data?.user && !data.session) {
       setLoading(false);
-      toast.success(
-        'Cuenta creada. Revisa tu correo para confirmar tu cuenta antes de iniciar sesión.',
-        { duration: 6000 },
-      );
-      router.push('/login');
+      if (data.user.identities?.length === 0) {
+        trackFunnel('register_error', { detalle: 'User already registered' });
+        toast.error('Ya existe una cuenta con este correo. ¿Intentas iniciar sesión?');
+        return;
+      }
+      trackFunnel('register_code_sent');
+      setPendingEmail(email.trim().toLowerCase());
       return;
     }
 
+    finishRegistration();
+  }
+
+  function finishRegistration() {
     trackFunnel('register_success');
     toast.success('¡Cuenta creada! Vamos a configurar tu negocio.');
     // El refresh es importante para que el middleware vea la nueva sesión
@@ -152,6 +160,14 @@ export function RegisterForm() {
 
           {/* Card del formulario */}
           <div className="animate-slide-up rounded-2xl border border-border bg-vylta-surface/80 p-7 shadow-card-lg backdrop-blur-xl">
+            {pendingEmail ? (
+              <VerifyEmailForm
+                email={pendingEmail}
+                onVerified={finishRegistration}
+                onBack={() => setPendingEmail(null)}
+              />
+            ) : (
+              <>
             <div className="mb-6">
               <h1 className="text-xl font-bold tracking-tight text-vylta-bone">
                 Crear cuenta
@@ -291,6 +307,8 @@ export function RegisterForm() {
                 Inicia sesión
               </Link>
             </div>
+              </>
+            )}
           </div>
 
           {/* Footer con trust signal */}

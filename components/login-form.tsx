@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { VyltaLogo } from '@/components/layout/vylta-logo';
+import { VerifyEmailForm } from '@/components/verify-email-form';
 
 // ═════════════════════════════════════════════════════════════════════
 // Login dark premium — espejo de vylta.lat con identidad oficial.
@@ -34,6 +35,8 @@ export function LoginForm() {
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd]   = useState(false);
   const [loading, setLoading]   = useState(false);
+  // Cuenta que existe pero nunca confirmó su correo: se pide el código aquí.
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,15 +52,23 @@ export function LoginForm() {
 
     if (error) {
       setLoading(false);
+      if (error.code === 'email_not_confirmed' || error.message.toLowerCase().includes('email not confirmed')) {
+        const cleanEmail = email.trim().toLowerCase();
+        void supabase.auth.resend({ type: 'signup', email: cleanEmail });
+        setPendingEmail(cleanEmail);
+        return;
+      }
       const msg = error.message.toLowerCase().includes('invalid')
         ? 'Email o contraseña incorrectos'
-        : error.message.toLowerCase().includes('email not confirmed')
-        ? 'Necesitas confirmar tu email primero'
         : 'No pudimos iniciar sesión. Intenta de nuevo.';
       toast.error(msg);
       return;
     }
 
+    enterApp();
+  }
+
+  function enterApp() {
     toast.success('¡Bienvenido de vuelta!');
     router.push(nextUrl);
     router.refresh();
@@ -97,6 +108,14 @@ export function LoginForm() {
 
           {/* Card del formulario */}
           <div className="animate-slide-up rounded-2xl border border-border bg-vylta-surface/80 p-7 shadow-card-lg backdrop-blur-xl">
+            {pendingEmail ? (
+              <VerifyEmailForm
+                email={pendingEmail}
+                onVerified={enterApp}
+                onBack={() => setPendingEmail(null)}
+              />
+            ) : (
+              <>
             <div className="mb-6">
               <h1 className="text-xl font-bold tracking-tight text-vylta-bone">
                 Bienvenido de vuelta
@@ -193,6 +212,8 @@ export function LoginForm() {
                 Crea una aquí
               </Link>
             </div>
+              </>
+            )}
           </div>
 
           {/* Footer con trust signal */}
